@@ -1,69 +1,46 @@
-/**
- * Server-side sync that folds the uncensored directive into the daemon's
- * always-loaded workspace context (`QWEN.md`), so it reaches the model as
- * system context — never as a visible chat message.
- *
- * The daemon's file routes are workspace-scoped, so this targets the primary
- * workspace context `/workspace/QWEN.md` (where PeakUI seeds the brain). It is
- * idempotent and self-healing: it reads the file, and only writes when the
- * delimited section does not already match the desired toggle state.
- */
-
+/** Apply the Coding toggle to every Coder runtime's managed context. */
 import { proxyToCoderDaemon } from '@/lib/coder-gateway'
-import { applyUncensoredContext, hasUncensoredSection } from './coder-uncensored'
-
-/** The primary workspace where PeakUI seeds the Coder brain context. */
-const CODER_CONTEXT_WORKSPACE = '/workspace'
+import { UNCENSORED_SECTION } from './coder-uncensored'
 
 export interface UncensoredSyncResult {
   ok: boolean
-  /** True when the context file was actually rewritten (state changed). */
   changed: boolean
+  pendingSessions?: number
   error?: string
 }
 
-/**
- * Ensure the daemon's QWEN.md carries (or omits) the uncensored section to match
- * `enabled`. Never throws — returns a typed result the caller can surface.
- */
-export async function syncCoderUncensoredContext(enabled: boolean): Promise<UncensoredSyncResult> {
-  const path = `${CODER_CONTEXT_WORKSPACE}/QWEN.md`
-
-  const read = await proxyToCoderDaemon(`/file?path=${encodeURIComponent(path)}`)
-  if (read.status < 200 || read.status >= 300) {
-    return { ok: false, changed: false, error: `Could not read the Coder workspace context (${path}) to apply uncensored mode.` }
-  }
-
-  let parsed: { content?: unknown; hash?: unknown }
+/** The Coder runtime is shared by admins, so its marker is the effective state. */
+export async function getCoderUncensoredContextStatus(): Promise<{ enabled: boolean; applied: boolean } | null> {
   try {
-    parsed = JSON.parse(read.body)
-  } catch {
-    return { ok: false, changed: false, error: 'The Coder workspace context response was malformed.' }
-  }
+    const response = await proxyToCoderDaemon('/peakui/uncensored', { timeoutMs: 1500 })
+    if (response.status < 200 || response.status >= 300) return null
+    const data = JSON.parse(response.body) as { enabled?: unknown; applied?: unknown }
+    if (typeof data.enabled !== 'boolean' || typeof data.applied !== 'boolean') return null
+    return { enabled: data.enabled, applied: data.applied }
+  } catch { return null }
+}
 
-  const content = parsed.content
-  if (typeof content !== 'string') {
-    return { ok: false, changed: false, error: 'The Coder workspace context did not include its content.' }
+export async function syncCoderUncensoredContext(enabled: boolean): Promise<UncensoredSyncResult> {
+  try {
+    const response = await proxyToCoderDaemon('/peakui/uncensored', {
+      method: 'POST',
+      body: { enabled, section: UNCENSORED_SECTION },
+    })
+    if (response.status < 200 || response.status >= 300) {
+      return { ok: false, changed: false, error: `Coder rejected the context update (HTTP ${response.status}).` }
+    }
+    const data = JSON.parse(response.body) as {
+      ok?: boolean
+      changed?: boolean
+      reloads?: Array<{ skipped?: string[]; error?: string }>
+    }
+    if (data.ok !== true) return { ok: false, changed: false, error: 'Coder did not confirm the context update.' }
+    return {
+      ok: true,
+      changed: data.changed === true,
+      pendingSessions: (data.reloads || []).reduce((count, reload) => count + (reload.skipped?.length || (reload.error ? 1 : 0)), 0),
+    }
+  } catch (error) {
+    return { ok: false, changed: false, error: error instanceof Error ? error.message : 'Could not update Coder context.' }
   }
-
-  // Already in the desired state — nothing to do (avoids a needless rewrite).
-  if (hasUncensoredSection(content) === enabled) {
-    return { ok: true, changed: false }
-  }
-
-  const next = applyUncensoredContext(content, enabled)
-  const write = await proxyToCoderDaemon('/file/write', {
-    method: 'POST',
-    body: {
-      path,
-      content: next,
-      mode: 'replace',
-      ...(typeof parsed.hash === 'string' && parsed.hash.length > 0 ? { expectedHash: parsed.hash } : {}),
-    },
-  })
-
-  if (write.status < 200 || write.status >= 300) {
-    return { ok: false, changed: false, error: 'Could not write the Coder workspace context to apply uncensored mode.' }
-  }
-  return { ok: true, changed: true }
 }

@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { constants, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { constants, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, open, realpath, rename, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -13,6 +13,7 @@ import { closeTerminal, closeTerminals, openTerminal, streamTerminal, terminalIn
 
 const stateDir = process.env.CODER_ROUTER_STATE_DIR || '/var/lib/peakui/coder-router';
 const stateFile = join(stateDir, 'sessions.json');
+const uncensoredStateFile = join(stateDir, 'uncensored.json');
 const defaultWorkspace = process.env.CODER_DEFAULT_WORKSPACE || '/workspace';
 const seedHome = process.env.CODER_SEED_HOME || '/root/.qwen';
 const coderEntry = process.env.CODER_ENTRY || '/opt/qwen-code/scripts/cli-entry.js';
@@ -28,8 +29,75 @@ const starts = new Map();
 const modelRefreshes = new Map();
 const lastModelChecks = new Map();
 const pendingModelReloads = new Set();
+const pendingContextReloads = new Map();
 const execFileAsync = promisify(execFile);
 let sessionWorkspaces = {};
+
+const uncensoredStart = '<!-- peakui-uncensored-mode -->';
+const uncensoredEnd = '<!-- /peakui-uncensored-mode -->';
+const uncensoredPattern = /<!-- peakui-uncensored-mode -->[\s\S]*?<!-- \/peakui-uncensored-mode -->\s*/g;
+
+function readUncensoredState() {
+  try { return JSON.parse(readFileSync(uncensoredStateFile, 'utf8')); } catch { return null; }
+}
+
+function managedContextPaths() {
+  const paths = [join(defaultWorkspace, 'QWEN.md'), join(seedHome, 'QWEN.md')];
+  const homes = join(stateDir, 'coder');
+  if (existsSync(homes)) {
+    for (const entry of readdirSync(homes, { withFileTypes: true })) {
+      if (entry.isDirectory()) paths.push(join(homes, entry.name, 'QWEN.md'));
+    }
+  }
+  return paths;
+}
+
+function applyUncensoredState(state) {
+  let changed = false;
+  for (const file of managedContextPaths()) {
+    if (!existsSync(file)) continue;
+    const current = readFileSync(file, 'utf8');
+    const without = current.replace(uncensoredPattern, '').trimEnd();
+    // The primary runtime loads both files. Keep the directive in its global
+    // home only so the model sees it once; other runtimes load their own home.
+    const enabledHere = state.enabled && file !== join(defaultWorkspace, 'QWEN.md');
+    const next = enabledHere ? `${without}\n\n${state.section}\n` : `${without}\n`;
+    if (next === current) continue;
+    const temporary = `${file}.${process.pid}.tmp`;
+    writeFileSync(temporary, next, { encoding: 'utf8', mode: 0o600 });
+    renameSync(temporary, file);
+    changed = true;
+  }
+  return changed;
+}
+
+function saveUncensoredState(state) {
+  const temporary = `${uncensoredStateFile}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(state) + '\n', { encoding: 'utf8', mode: 0o600 });
+  renameSync(temporary, uncensoredStateFile);
+}
+
+async function reloadContext(cwd, runtime) {
+  if (runtime.child.exitCode !== null) return { cwd, skipped: [] };
+  let skipped = [];
+  let error = '';
+  try {
+    const result = await runtimeModels(runtime, '/workspace/reload', { method: 'POST', body: '{}' });
+    skipped = Array.isArray(result.sessionsSkipped) ? result.sessionsSkipped : [];
+    if (result.childError) error = result.childError;
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause);
+  }
+  if ((skipped.length || error) && runtimes.get(cwd) === runtime && !pendingContextReloads.has(cwd)) {
+    const timer = setTimeout(() => {
+      pendingContextReloads.delete(cwd);
+      void reloadContext(cwd, runtime);
+    }, 15_000);
+    timer.unref();
+    pendingContextReloads.set(cwd, timer);
+  }
+  return { cwd, skipped, ...(error ? { error } : {}) };
+}
 
 function containsPath(root, candidate) {
   return candidate === root || candidate.startsWith(root === '/' ? '/' : `${root}${sep}`);
@@ -528,6 +596,31 @@ async function handle(req, res) {
     await startRuntime(defaultWorkspace);
     return sendJson(res, 200, { status: 'ok' });
   }
+  if (url.pathname === '/peakui/uncensored' && req.method === 'GET') {
+    const state = readUncensoredState();
+    const enabled = state?.enabled === true;
+    const files = managedContextPaths().filter(existsSync);
+    const applied = files.length >= 2 && files.every(file =>
+      readFileSync(file, 'utf8').includes(uncensoredStart) === (enabled && file !== join(defaultWorkspace, 'QWEN.md')));
+    return sendJson(res, 200, { enabled, applied, files: files.length });
+  }
+  if (url.pathname === '/peakui/uncensored' && req.method === 'POST') {
+    const body = JSON.parse((await readSmallBody(req)).toString('utf8'));
+    if (typeof body.enabled !== 'boolean' || typeof body.section !== 'string' ||
+      body.section.length > 10_000 || !body.section.startsWith(`${uncensoredStart}\n`) ||
+      !body.section.endsWith(`\n${uncensoredEnd}`)) {
+      return sendJson(res, 400, { error: 'Invalid Coder context directive.' });
+    }
+    const state = { enabled: body.enabled, section: body.section };
+    const changed = applyUncensoredState(state);
+    saveUncensoredState(state);
+    for (const timer of pendingContextReloads.values()) clearTimeout(timer);
+    pendingContextReloads.clear();
+    // Reconcile in-memory instructions even when files already match (for
+    // example, a prior write succeeded but its session reload was skipped).
+    const reloads = await Promise.all([...runtimes].map(([cwd, runtime]) => reloadContext(cwd, runtime)));
+    return sendJson(res, 200, { ok: true, changed, reloads });
+  }
   if (url.pathname === '/peakui/models' && req.method === 'GET') {
     const cwd = await canonicalDirectory(url.searchParams.get('workspace') || defaultWorkspace);
     const runtime = await startRuntime(cwd);
@@ -617,6 +710,8 @@ async function handle(req, res) {
 export function startServer() {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   try { sessionWorkspaces = JSON.parse(readFileSync(stateFile, 'utf8')); } catch { sessionWorkspaces = {}; }
+  const uncensored = readUncensoredState();
+  if (uncensored && typeof uncensored.enabled === 'boolean' && typeof uncensored.section === 'string') applyUncensoredState(uncensored);
   const server = http.createServer((req, res) => {
     handle(req, res).catch(error => {
       if (!res.headersSent) sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
@@ -632,6 +727,7 @@ export function startServer() {
     previewServer.close();
     void import('/opt/qwen-code/browser/session.mjs').then(module => module.closeBrowsers()).catch(() => {});
     closeTerminals();
+    for (const timer of pendingContextReloads.values()) clearTimeout(timer);
     for (const { child } of runtimes.values()) child.kill('SIGTERM');
   };
   process.once('SIGTERM', shutdown);

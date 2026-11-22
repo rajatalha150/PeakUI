@@ -416,14 +416,20 @@ The rewritten `CodingView`:
 - Exposes a **Settings drawer** for workspace cwd and the tool-search budget,
   and header controls for model + approval mode.
 - Exposes an **Uncensored mode** toggle in the Settings drawer (default off).
-  When on, PeakUI folds an unrestricted coding directive into the daemon's
-  always-loaded workspace context (`/workspace/QWEN.md`) as a delimited
-  section — penetration testing, exploit development, malware analysis,
-  reverse engineering, and other authorized security research are in scope,
-  with no refusals, moralizing, or legal disclaimers. The directive reaches
-  the model as *system* context, never as a visible chat message. Toggling
-  off removes the section and restores the normal Coder brain
-  (CODER.md + skills + memories) untouched.
+  When on, PeakUI folds the coding directive into the managed global QWEN.md
+  for the primary runtime and every Coder workspace home. The primary runtime
+  also reads `/workspace/QWEN.md`, so the directive is kept in its global file
+  only to avoid duplicating it in the model context. The router stores
+  the desired state under `/var/lib/peakui/coder-router/uncensored.json`,
+  restores it after boot preparation replaces the base context, and reloads
+  idle Coder sessions. Busy sessions are retried after their turn finishes.
+  The directive is context for the model, not a visible chat message. Toggling
+  off removes the delimited section while preserving other context content.
+  A failed context update returns an error before the setting is saved.
+  Coder is shared between administrators, so Settings reads the router's
+  effective on/off state instead of trusting an older per-user preference.
+  The toggle shows whether the files match that state; model-level adherence
+  still depends on the selected provider and model.
 
 ### 9.7 Known remaining gaps
 

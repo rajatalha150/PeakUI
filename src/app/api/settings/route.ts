@@ -58,7 +58,7 @@ import {
 import { buildEffectiveWorkspaceToolAccess } from '@/lib/workspace-tool-tool-access';
 import { normalizeTheme } from '@/lib/theme-options';
 import { reindexDocumentsIfModelChanged } from '@/lib/rag-queue';
-import { syncCoderUncensoredContext } from '@/lib/coder-uncensored-sync';
+import { getCoderUncensoredContextStatus, syncCoderUncensoredContext } from '@/lib/coder-uncensored-sync';
 
 interface SettingsBody {
   chatPlatform?: unknown;
@@ -166,8 +166,11 @@ export async function GET() {
     }
 
     const normalized = normalizeAppSettings(settings)
+    const coderContext = auth.user.role === 'ADMIN' ? await getCoderUncensoredContextStatus() : null
     return NextResponse.json({
       ...normalized,
+      coderUncensored: coderContext?.enabled ?? normalized.coderUncensored,
+      coderUncensoredApplied: coderContext?.applied ?? null,
       ollamaApiKey: '',
       firecrawlApiKey: '',
       coderApiKey: '', // scrubbed
@@ -362,11 +365,32 @@ export async function POST(req: Request) {
       data.workspaceToolFavoriteModels = JSON.stringify(normalizeWorkspaceToolFavoriteModels(body.workspaceToolFavoriteModels));
     }
 
-    const settings = await prisma.userSettings.upsert({
-      where: { userId: auth.user.id },
-      update: data,
-      create: { userId: auth.user.id, ...DEFAULT_SETTINGS, ...data }
-    });
+    // Apply the shared Coder context before persisting the toggle. A failed
+    // runtime update must not leave the UI claiming that uncensored mode is on.
+    const toggledCoderContext = Object.prototype.hasOwnProperty.call(body, 'coderUncensored');
+    let previousCoderUncensored = false;
+    let uncensoredSyncPending = 0;
+    if (toggledCoderContext) {
+      const previous = await prisma.userSettings.findUnique({ where: { userId: auth.user.id } });
+      previousCoderUncensored = previous?.coderUncensored ?? DEFAULT_SETTINGS.coderUncensored;
+      const sync = await syncCoderUncensoredContext(data.coderUncensored === true);
+      if (!sync.ok) {
+        return NextResponse.json({ error: sync.error || 'Could not apply uncensored mode to Coder.' }, { status: 502 });
+      }
+      uncensoredSyncPending = sync.pendingSessions || 0;
+    }
+
+    let settings;
+    try {
+      settings = await prisma.userSettings.upsert({
+        where: { userId: auth.user.id },
+        update: data,
+        create: { userId: auth.user.id, ...DEFAULT_SETTINGS, ...data }
+      });
+    } catch (error) {
+      if (toggledCoderContext) await syncCoderUncensoredContext(previousCoderUncensored);
+      throw error;
+    }
 
     const normalized = normalizeAppSettings(settings)
 
@@ -380,18 +404,6 @@ export async function POST(req: Request) {
       console.info(`Marked ${reindexResult.triggered} documents for re-indexing after RAG model change.`)
     }
 
-    // Uncensored mode is applied as system context (a delimited section in the
-    // daemon's QWEN.md), not a visible prompt. Sync the context file only when
-    // the toggle itself changed; the save still succeeds either way.
-    let uncensoredSyncError: string | null = null
-    if (Object.prototype.hasOwnProperty.call(body, 'coderUncensored')) {
-      const syncResult = await syncCoderUncensoredContext(normalized.coderUncensored)
-      if (!syncResult.ok) {
-        uncensoredSyncError = syncResult.error || 'Could not apply uncensored mode to the Coder workspace context.'
-        console.error(`[settings] coder uncensored sync failed: ${uncensoredSyncError}`)
-      }
-    }
-
     return NextResponse.json({
       ...normalized,
       ollamaApiKey: '',
@@ -402,7 +414,7 @@ export async function POST(req: Request) {
       effectiveToolAccess: buildEffectiveWorkspaceToolAccess(normalized, auth.permissions),
       reindexTriggered: reindexResult.triggered,
       reindexSkipped: reindexResult.skipped,
-      uncensoredSyncError,
+      uncensoredSyncPending,
     });
   } catch (error) {
     console.error('Settings POST error:', error);

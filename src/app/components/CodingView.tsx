@@ -154,6 +154,7 @@ interface CoderSettings {
   coderVisionModel: string;
   coderWriterModel: string;
   coderUncensored: boolean;
+  coderUncensoredApplied: boolean | null;
   coderTheme: 'midnight' | 'chatgpt' | 'sage';
   coderThemeAccent: string;
 }
@@ -666,6 +667,7 @@ export default function CodingView() {
           coderVisionModel: typeof data.coderVisionModel === 'string' ? data.coderVisionModel : '',
           coderWriterModel: typeof data.coderWriterModel === 'string' ? data.coderWriterModel : '',
           coderUncensored: data.coderUncensored === true,
+          coderUncensoredApplied: typeof data.coderUncensoredApplied === 'boolean' ? data.coderUncensoredApplied : null,
           coderTheme: data.coderTheme === 'chatgpt' || data.coderTheme === 'sage' ? data.coderTheme : 'midnight',
           coderThemeAccent: typeof data.coderThemeAccent === 'string' ? data.coderThemeAccent : '',
         };
@@ -2267,6 +2269,13 @@ export default function CodingView() {
         setError(typeof data.error === 'string' ? data.error : `Failed to save coding settings (HTTP ${res.status}).`);
         return false;
       }
+      if (patch.coderUncensored !== undefined) {
+        const result = await res.json().catch(() => ({})) as { uncensoredSyncPending?: number };
+        setSettings(prev => prev ? { ...prev, coderUncensoredApplied: true } : prev);
+        if (result.uncensoredSyncPending) {
+          setError('Uncensored context is saved. Coder will refresh sessions that are busy when their current turn finishes.');
+        }
+      }
       return true;
     } catch {
       setSettings(previous);
@@ -3330,7 +3339,7 @@ export default function CodingView() {
             </div>
           </SettingField>
 
-          <SettingField label="Uncensored mode" hint="Removes content and safety refusals from the Coding brain so it writes any requested code — penetration testing, exploit development, malware analysis, reverse engineering, and other authorized security research — without moralizing or disclaimers. Affects the system prompt only while enabled; off keeps the normal Coder brain untouched.">
+          <SettingField label="Uncensored mode" hint="Adds an unrestricted coding directive to the shared Coder context. Idle sessions reload it immediately; busy sessions reload after their turn. Model or provider behavior can still vary.">
             <div role="group" aria-label="Uncensored mode" style={{ display: 'inline-flex', width: 'fit-content', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 6, overflow: 'hidden' }}>
               <button
                 type="button"
@@ -3349,6 +3358,9 @@ export default function CodingView() {
                 On
               </button>
             </div>
+            <span style={{ fontSize: '0.68rem', color: settings.coderUncensoredApplied === false ? '#f59e0b' : 'rgba(209,213,219,0.55)' }}>
+              {settings.coderUncensoredApplied === false ? 'Coder context needs attention' : settings.coderUncensoredApplied === true ? 'Applied to shared Coder context' : 'Coder context status unavailable'}
+            </span>
           </SettingField>
 
           {/* Model orchestration */}
