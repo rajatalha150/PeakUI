@@ -117,18 +117,29 @@ for name in workspace apps coder home gradle android-home npm pip android-sdk sh
   fi
 done
 
+# The legacy coder-preview proxy (host :4172 -> guest :4172) collides with the
+# Docker coder container's own preview server, which shares the host network
+# stack. After a host power-cycle whichever binds first wins and incus's
+# pre-start check fails with EADDRINUSE, leaving the guest STOPPED and the
+# Coding surface offline. The preview path no longer uses it (guest Chromium
+# streams frames through the authenticated daemon API), so remove the device
+# on upgrades too.
+if "$instance_cli" config device get "$instance" coder-preview listen >/dev/null 2>&1; then
+  "$instance_cli" config device remove "$instance" coder-preview
+fi
+
 if ! "$instance_cli" config device get "$instance" coder-api listen >/dev/null 2>&1; then
   "$instance_cli" config device add "$instance" coder-api proxy \
     "listen=tcp:127.0.0.1:${host_port}" 'connect=tcp:127.0.0.1:4170'
-fi
-if ! "$instance_cli" config device get "$instance" coder-preview listen >/dev/null 2>&1; then
-  "$instance_cli" config device add "$instance" coder-preview proxy \
-    'listen=tcp:127.0.0.1:4172' 'connect=tcp:127.0.0.1:4172'
 fi
 if ! "$instance_cli" config device get "$instance" ollama listen >/dev/null 2>&1; then
   "$instance_cli" config device add "$instance" ollama proxy bind=instance \
     'listen=tcp:127.0.0.1:11434' 'connect=tcp:127.0.0.1:11434'
 fi
+
+# Start the guest automatically after a host power-cycle. Without this the
+# instance stays STOPPED after reboot and the Coding surface shows offline.
+"$instance_cli" config set "$instance" boot.autostart=true
 
 rollback=1
 on_failure() {
