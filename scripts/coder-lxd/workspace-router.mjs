@@ -477,7 +477,7 @@ async function uploadSessionAttachment(req, res, sessionId) {
     return sendJson(res, 400, { error: 'Invalid attachment filename.' });
   }
   const attachmentRoot = join(root, '.peakui-attachments');
-  await mkdir(attachmentRoot, { mode: 0o700 });
+  await mkdir(attachmentRoot, { recursive: true, mode: 0o700 });
   if (!containsPath(root, await realpath(attachmentRoot))) {
     return sendJson(res, 400, { error: 'Attachment folder leaves the workspace.' });
   }

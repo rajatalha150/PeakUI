@@ -102,6 +102,18 @@ test('routes parent and nested directories to independent persistent runtimes', 
     assert.equal((await request('/session/child/status')).data.cwd, child);
     const imageSession = '11111111-1111-4111-8111-111111111111';
     await request('/session', { sessionId: imageSession, cwd: child });
+    await mkdir(join(child, '.peakui-attachments'));
+    const uploads = [];
+    for (const content of ['first image', 'second image']) {
+      const upload = await fetch(`http://127.0.0.1:${port}/session/${imageSession}/attachment`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-token', 'x-peakui-filename': encodeURIComponent('picture.png') },
+        body: content,
+      });
+      assert.equal(upload.status, 201);
+      uploads.push((await upload.json()).path);
+    }
+    assert.notEqual(uploads[0], uploads[1]);
     const imageDir = join(child, '.peakui-attachments', imageSession);
     await mkdir(imageDir, { recursive: true });
     const imagePath = join(imageDir, 'checkpoint.jpg');
