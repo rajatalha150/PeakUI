@@ -36,6 +36,10 @@ const CodeEditor = dynamic(() => import('./CodeEditor'), {
   ),
 });
 const CoderTerminal = dynamic(() => import('./CoderTerminal'), { ssr: false });
+const MemoAssistantContent = React.memo(AssistantContent);
+const MemoThinkingBlock = React.memo(ThinkingBlock);
+const CHAT_HISTORY_PAGE_SIZE = 80;
+const TOOL_HISTORY_PAGE_SIZE = 100;
 
 /** A message in the coding chat, projected from the daemon transcript. */
 interface CoderChatMessage {
@@ -354,6 +358,7 @@ export default function CodingView() {
   // eager daemon reattach so it never reattaches with a stale default workspace.
   const [sessionResolved, setSessionResolved] = React.useState(false);
   const [messages, setMessages] = React.useState<CoderChatMessage[]>([]);
+  const [visibleHistory, setVisibleHistory] = React.useState<{ sessionId: string | null; messages: number; tools: number }>({ sessionId: null, messages: CHAT_HISTORY_PAGE_SIZE, tools: TOOL_HISTORY_PAGE_SIZE });
   const [composer, setComposer] = React.useState('');
   const [attachments, setAttachments] = React.useState<File[]>([]);
   const [sendingAttachment, setSendingAttachment] = React.useState(false);
@@ -646,6 +651,13 @@ export default function CodingView() {
       : { accent: '#22d3ee', background: '#070a12', foreground: '#d1d5db', surface: '#0a0e17', border: 'rgba(255,255,255,0.10)' };
   const accent = settings?.coderThemeAccent || themeDefaults.accent;
   const magenta = coderTheme === 'sage' ? accent : '#e879f9';
+  const visibleMessageCount = visibleHistory.sessionId === activeSessionId ? visibleHistory.messages : CHAT_HISTORY_PAGE_SIZE;
+  const visibleToolCount = visibleHistory.sessionId === activeSessionId ? visibleHistory.tools : TOOL_HISTORY_PAGE_SIZE;
+  const olderMessageCount = Math.max(0, messages.length - visibleMessageCount);
+  const visibleMessages = React.useMemo(
+    () => messages.slice(-visibleMessageCount),
+    [messages, visibleMessageCount],
+  );
 
   // ---- Settings load -------------------------------------------------------
 
@@ -3122,10 +3134,15 @@ export default function CodingView() {
     : status === 'completed' || status === 'success' ? '#34d399'
     : '#22d3ee';
   const formatActivityTime = (timestamp?: number) => timestamp === undefined ? '' : new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const changedFilePaths = [...new Set(toolActivity
+  const changedFilePaths = React.useMemo(() => [...new Set(toolActivity
     .filter(item => previewCheckpointOf(item) === null && isMutatingTool(item.toolName))
     .map(item => activityFilePath(item, workspace))
-    .filter((path): path is string => path !== null))];
+    .filter((path): path is string => path !== null))], [toolActivity, workspace]);
+  const olderToolCount = Math.max(0, toolActivity.length - visibleToolCount);
+  const visibleToolActivity = React.useMemo(
+    () => toolActivity.slice(-visibleToolCount).reverse(),
+    [toolActivity, visibleToolCount],
+  );
   const latestWorkDiff = rewindSnapshots?.slice().sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0] ?? null;
   const previewViewport = PREVIEW_VIEWPORTS[previewDevice];
   const previewScale = previewStageWidth ? Math.min(1, previewStageWidth / previewViewport.width) : 1;
@@ -3810,17 +3827,22 @@ export default function CodingView() {
               </div>
             )}
 
-            {messages.map(msg => (
+            {olderMessageCount > 0 && (
+              <button type="button" onClick={() => setVisibleHistory({ sessionId: activeSessionId, messages: visibleMessageCount + CHAT_HISTORY_PAGE_SIZE, tools: visibleToolCount })} style={{ ...ghostBtnStyle(), alignSelf: 'center', flexShrink: 0 }}>
+                Show earlier messages ({olderMessageCount} remaining)
+              </button>
+            )}
+            {visibleMessages.map(msg => (
               <div key={msg.id} style={{ display: 'flex', gap: '10px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
                 <div style={{ width: 28, height: 28, borderRadius: '8px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: msg.role === 'user' ? 'rgba(232,121,249,0.15)' : 'rgba(34,211,238,0.12)', color: msg.role === 'user' ? magenta : accent }}>
                   {msg.role === 'user' ? <MessageSquare size={15} /> : <Bot size={16} />}
                 </div>
                 <div style={{ maxWidth: '74%', minWidth: 0, padding: '10px 14px', borderRadius: '12px', background: msg.role === 'user' ? 'rgba(232,121,249,0.08)' : 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)', fontSize: '0.88rem', wordBreak: 'break-word', lineHeight: '1.7', color: '#d1d5db' }}>
                   {msg.thinking !== undefined && msg.thinking.trim() && (
-                    <ThinkingBlock content={msg.thinking.trim()} isStreaming={false} />
+                    <MemoThinkingBlock content={msg.thinking.trim()} isStreaming={false} />
                   )}
                   {msg.role === 'assistant' ? (
-                    <AssistantContent content={msg.content} />
+                    <MemoAssistantContent content={msg.content} />
                   ) : (
                     <span style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</span>
                   )}
@@ -4047,11 +4069,11 @@ export default function CodingView() {
                 </section>
               )}
               {toolActivity.length === 0 && <div style={{ color: 'rgba(209,213,219,0.3)', padding: '6px 0' }}>— no tool activity yet —</div>}
-              {[...toolActivity].reverse().map((t, reversedIndex) => {
+              {visibleToolActivity.map((t, reversedIndex) => {
                 t = { ...t, status: activityDisplayStatus(t.status, sessionStatus?.hasActivePrompt === false && !busy && t.startedAt !== undefined && t.startedAt <= (sessionStatus.observedAt ?? 0), liveStatus === 'stopped') };
                 const originalIndex = toolActivity.length - reversedIndex - 1;
                 const checkpoint = previewCheckpointOf(t);
-                const previousCheckpoint = checkpoint ? toolActivity.slice(0, originalIndex).reverse().map(previewCheckpointOf).find((item): item is PreviewCheckpoint => item !== null) : null;
+                const previousCheckpoint = checkpoint && expandedTool === t.id ? toolActivity.slice(0, originalIndex).reverse().map(previewCheckpointOf).find((item): item is PreviewCheckpoint => item !== null) : null;
                 const active = t.status === 'in_progress' || t.status === 'running';
                 const durationSeconds = t.startedAt === undefined ? null : Math.max(0, Math.floor(((active ? runClock : t.updatedAt ?? t.startedAt) - t.startedAt) / 1000));
                 const duration = durationSeconds === null ? '' : `${Math.floor(durationSeconds / 60)}:${String(durationSeconds % 60).padStart(2, '0')}`;
@@ -4097,6 +4119,11 @@ export default function CodingView() {
                   </div>
                 );
               })}
+              {olderToolCount > 0 && (
+                <button type="button" onClick={() => setVisibleHistory({ sessionId: activeSessionId, messages: visibleMessageCount, tools: visibleToolCount + TOOL_HISTORY_PAGE_SIZE })} style={{ ...ghostBtnStyle(), margin: '8px auto', display: 'flex' }}>
+                  Show earlier tool activity ({olderToolCount} remaining)
+                </button>
+              )}
             </div>
           </div>
         </div>

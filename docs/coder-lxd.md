@@ -289,6 +289,9 @@ recent backward page while the agent is active. It replays the complete
 transcript only on first attach or if the recent page has no overlap with the
 cached history. This keeps large sessions from flooding the gateway with a
 full multi-page replay every polling interval.
+The chat initially renders the latest 80 messages and 100 tool events to keep
+long sessions responsive. The Show earlier controls reveal the rest in batches;
+the full transcript remains available for copy, persistence, and session reload.
 
 The instance root persists all directories, including `/workspace`, `/apps`,
 tool caches, and SSH/Coder state. The agent can install
