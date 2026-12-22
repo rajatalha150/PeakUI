@@ -17,6 +17,8 @@ test('live model sync adds Ollama pulls without replacing the selected model', a
   let models = [
     { name: 'old:cloud', capabilities: ['tools'], details: { context_length: 32768 } },
     { name: 'new:cloud', capabilities: ['tools', 'vision'], details: { context_length: 65536 } },
+    { name: 'large:cloud', capabilities: ['tools'], details: { context_length: 1048576 } },
+    { name: 'large:latest', capabilities: ['tools'], details: { context_length: 1048576 } },
   ];
   const server = http.createServer((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ models })); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -29,10 +31,16 @@ test('live model sync adds Ollama pulls without replacing the selected model', a
     assert.equal(settings.model.name, 'old:cloud');
     assert.equal(settings.tools.approvalMode, 'yolo');
     assert(settings.modelProviders.openai.some(model => model.id === 'new:cloud' && model.capabilities.vision));
+    assert.equal(settings.modelProviders.openai.find(model => model.id === 'old:cloud').generationConfig.contextWindowSize, 32768);
+    assert.equal(settings.modelProviders.openai.find(model => model.id === 'large:cloud').generationConfig.contextWindowSize, 262144);
+    assert.equal(settings.modelProviders.openai.find(model => model.id === 'large:latest').generationConfig.contextWindowSize, 1048576);
     const before = (await stat(settingsPath)).mtimeMs;
     const second = await exec(process.execPath, [script, '--strict'], { env });
     assert.equal(JSON.parse(second.stdout.trim().split('\n').at(-1)).changed, false);
     assert.equal((await stat(settingsPath)).mtimeMs, before);
+    await exec(process.execPath, [script, '--strict'], { env: { ...env, CODER_CLOUD_CONTEXT_BUDGET: '0' } });
+    const uncapped = JSON.parse(await readFile(settingsPath, 'utf8'));
+    assert.equal(uncapped.modelProviders.openai.find(model => model.id === 'large:cloud').generationConfig.contextWindowSize, 1048576);
     models = [];
     await assert.rejects(exec(process.execPath, [script, '--strict'], { env }));
   } finally {

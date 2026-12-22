@@ -34,6 +34,7 @@ test('the running Coder router refreshes its model list without restarting the w
     CODER_DEFAULT_WORKSPACE: workspace, CODER_ROUTER_STATE_DIR: join(root, 'state'), CODER_SEED_HOME: seed,
     CODER_ENTRY: new URL('./mock-coder.mjs', import.meta.url).pathname,
     CODER_MODEL_SYNC_SCRIPT: new URL('../sync-coder-models.mjs', import.meta.url).pathname,
+    CODER_MOCK_MODEL_RELOAD_STATUS: 'deferred',
     OPENAI_BASE_URL: `http://127.0.0.1:${ollama.address().port}/v1`, QWEN_SERVER_TOKEN: 'test-token',
   };
   let router = spawn(process.execPath, [new URL('./workspace-router.mjs', import.meta.url).pathname], { env, stdio: 'ignore' });

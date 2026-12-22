@@ -15,7 +15,7 @@ http.createServer(async (req, res) => {
   if (req.url === '/workspace/models') {
     if (req.method === 'PATCH') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ updated: true, runtimeSync: { status: 'applied' } }));
+      res.end(JSON.stringify({ updated: true, runtimeSync: { status: process.env.CODER_MOCK_MODEL_RELOAD_STATUS || 'applied' } }));
       return;
     }
     const settings = JSON.parse(await readFile(join(process.env.QWEN_HOME, 'settings.json'), 'utf8'));

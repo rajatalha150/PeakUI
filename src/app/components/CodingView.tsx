@@ -3279,8 +3279,8 @@ export default function CodingView() {
             )}
           </SettingField>
           <SettingField label="Context capacity" hint={settings.coderContextLength > 0
-            ? "Advanced cap is used by PeakUI's durable-memory budgeting. Coder still uses the active model's own live window and native auto-compaction. Return to Model default unless you are deliberately testing a smaller budget."
-            : `Automatic uses the active model's reported window${coderContext ? ` (${coderContext.contextWindow.toLocaleString()} tokens right now)` : ''}. Coder manages its native warn/auto/hard compaction thresholds; this is the recommended setting.`}>
+            ? "Advanced cap is used by PeakUI's durable-memory budgeting only. The live Coder window is shown in the status badge and uses native auto-compaction."
+            : `Coder uses its configured live window${coderContext ? ` (${coderContext.contextWindow.toLocaleString()} tokens right now)` : ''}. Large cloud windows may be capped for cost; Coder preserves working state through native compaction.`}>
             <div role="group" aria-label="Context capacity mode" style={{ display: 'inline-flex', width: 'fit-content', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 6, overflow: 'hidden' }}>
               <button
                 type="button"

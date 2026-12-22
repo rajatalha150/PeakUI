@@ -277,8 +277,10 @@ async function refreshRuntimeModels(cwd, runtime, force = false) {
         method: 'PATCH',
         body: JSON.stringify({ key: editable.key, contextWindowSize: editable.contextWindowSize }),
       });
-      if (reloaded.runtimeSync?.status !== 'applied') {
-        throw new Error('Coder is still applying the new models. Refresh again after the active turn.');
+      // `deferred` means no ACP child is attached yet. The settings file is
+      // already updated and the next session starts with the new catalogue.
+      if (reloaded.runtimeSync?.status !== 'applied' && reloaded.runtimeSync?.status !== 'deferred') {
+        throw new Error('Coder could not reload the updated model catalogue. Refresh after the active turn or restart the Coder guest.');
       }
       pendingModelReloads.delete(cwd);
       // PATCH confirms the reload but does not contain a model catalogue.

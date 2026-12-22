@@ -93,6 +93,7 @@ services:
       - OPENAI_API_KEY=${CODER_OPENAI_API_KEY:-local}
       - OPENAI_MODEL=${CODER_MODEL:-gemma4:latest}
       - OPENAI_BASE_URL=${CODER_OPENAI_BASE_URL:-http://127.0.0.1:11434/v1}
+      - CODER_CLOUD_CONTEXT_BUDGET=${CODER_CLOUD_CONTEXT_BUDGET:-262144}
       # Enable the daemon's debug log (session-scoped) so the vision bridge's
       # warn/error output is observable — otherwise a silent bridge failure
       # (e.g. "vision model returned no description") is completely invisible.

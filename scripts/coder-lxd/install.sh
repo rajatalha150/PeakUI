@@ -34,6 +34,7 @@ compose_project=$(docker compose config --format json | python3 -c 'import json,
 coder_key=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["coder"]["environment"]["OPENAI_API_KEY"])')
 coder_model=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["coder"]["environment"]["OPENAI_MODEL"])')
 coder_model_url=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["coder"]["environment"]["OPENAI_BASE_URL"])')
+coder_cloud_budget=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["coder"]["environment"]["CODER_CLOUD_CONTEXT_BUDGET"])')
 coder_version=$(sed -n 's/^ARG CODER_ENGINE_VERSION=//p' Dockerfile.coder | head -n 1)
 [[ -n "$coder_version" ]] || { echo 'Could not determine pinned Coder version.' >&2; exit 1; }
 python3 -c 'import pathlib,secrets; p=pathlib.Path(".env"); lines=p.read_text().splitlines(); matches=[s.split("=",1)[1] for s in lines if s.startswith("CODER_SERVER_TOKEN=")]; token=matches[-1] if matches else ""; p.open("a").write("\nCODER_SERVER_TOKEN="+secrets.token_urlsafe(48)+"\n") if not token else None'
@@ -188,8 +189,8 @@ push_guest_file scripts/coder-lxd/peakui-coder.service /etc/systemd/system/peaku
 env_file=$(mktemp)
 trap 'on_failure; rm -f "$env_file"' EXIT
 chmod 600 "$env_file"
-printf 'QWEN_SERVER_TOKEN=%s\nOPENAI_API_KEY=%s\nOPENAI_MODEL=%s\nOPENAI_BASE_URL=%s\nQWEN_DEBUG_LOG_FILE=1\nCODER_MIN_FREE_GB=%s\nPEAKUI_CODER_VERSION=%s\n' \
-  "$coder_token" "$coder_key" "$coder_model" "$coder_model_url" "${CODER_MIN_FREE_GB:-12}" "$coder_version" > "$env_file"
+printf 'QWEN_SERVER_TOKEN=%s\nOPENAI_API_KEY=%s\nOPENAI_MODEL=%s\nOPENAI_BASE_URL=%s\nQWEN_DEBUG_LOG_FILE=1\nCODER_MIN_FREE_GB=%s\nPEAKUI_CODER_VERSION=%s\nCODER_CLOUD_CONTEXT_BUDGET=%s\n' \
+  "$coder_token" "$coder_key" "$coder_model" "$coder_model_url" "${CODER_MIN_FREE_GB:-12}" "$coder_version" "$coder_cloud_budget" > "$env_file"
 push_guest_file "$env_file" /etc/peakui-coder.env 600
 
 echo "Provisioning $instance (first run downloads the toolchain and browser)..."

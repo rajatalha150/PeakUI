@@ -29,6 +29,16 @@ const CAPABILITIES_PATH = path.join(path.dirname(SETTINGS_PATH), 'model-capabili
 const OLLAMA_ROOT = OLLAMA_BASE_URL.replace(/\/v1\/?$/, '');
 const PROBE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const RETRY_TTL_MS = 5 * 60 * 1000;
+// Ollama cloud models may advertise a million-token window. Replaying that
+// whole session on every stateless completion is expensive even with prompt
+// caching. Let Qwen's native compactor preserve working state sooner; keep the
+// provider's actual limit for smaller models and all local models. Set 0 to
+// restore the provider window when a deployment deliberately needs it.
+const DEFAULT_CLOUD_CONTEXT_BUDGET = 262_144;
+const configuredCloudBudget = Number(process.env.CODER_CLOUD_CONTEXT_BUDGET ?? DEFAULT_CLOUD_CONTEXT_BUDGET);
+const CLOUD_CONTEXT_BUDGET = Number.isSafeInteger(configuredCloudBudget) &&
+  (configuredCloudBudget === 0 || configuredCloudBudget >= 65_536)
+  ? configuredCloudBudget : DEFAULT_CLOUD_CONTEXT_BUDGET;
 
 async function writeJsonAtomic(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
@@ -51,6 +61,14 @@ function contextWindowSize(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 10_000_000
     ? value
     : undefined;
+}
+
+function liveContextWindowSize(model) {
+  const native = model.contextWindowSize;
+  if (!native) return undefined;
+  return model.name.endsWith(':cloud') && CLOUD_CONTEXT_BUDGET > 0
+    ? Math.min(native, CLOUD_CONTEXT_BUDGET)
+    : native;
 }
 
 async function fetchOllamaModels() {
@@ -260,7 +278,7 @@ async function main() {
             ...(m.tools ? { agent: true } : {}),
           },
           generationConfig: {
-            ...(m.contextWindowSize ? { contextWindowSize: m.contextWindowSize } : {}),
+            ...(m.contextWindowSize ? { contextWindowSize: liveContextWindowSize(m) } : {}),
             ...(m.vision ? { modalities: { image: true } } : {}),
           },
         })),
