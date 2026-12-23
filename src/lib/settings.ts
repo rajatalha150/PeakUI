@@ -211,6 +211,8 @@ export interface AppSettings {
    * output. Empty = no writer delegation (the main model writes directly).
    */
   coderWriterModel: string
+  /** Visual design and UI implementation delegate. Empty = Main/Writer fallback. */
+  coderUiModel: string
   /**
    * Uncensored mode: when true, the Coding surface prepends an unrestricted
    * coding directive to every prompt so the daemon stops applying content /
@@ -323,6 +325,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   coderToolsEnabled: true,
   coderVisionModel: '',
   coderWriterModel: '',
+  coderUiModel: '',
   coderUncensored: false,
   coderTheme: 'midnight',
   coderThemeAccent: '',
@@ -804,6 +807,7 @@ export function normalizeAppSettings(settings: Partial<Record<keyof AppSettings,
     coderToolsEnabled: normalizeBoolean(settings?.coderToolsEnabled, DEFAULT_SETTINGS.coderToolsEnabled),
     coderVisionModel: normalizeCoderDelegateModel(settings?.coderVisionModel),
     coderWriterModel: normalizeCoderDelegateModel(settings?.coderWriterModel),
+    coderUiModel: normalizeCoderDelegateModel(settings?.coderUiModel),
     coderUncensored: normalizeBoolean(settings?.coderUncensored, DEFAULT_SETTINGS.coderUncensored),
     coderTheme: normalizeCoderTheme(settings?.coderTheme),
     coderThemeAccent: normalizeCoderThemeAccent(settings?.coderThemeAccent),

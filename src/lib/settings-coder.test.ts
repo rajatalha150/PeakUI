@@ -103,6 +103,7 @@ describe('normalizeAppSettings coder fields', () => {
     expect(s.coderToolSearchThreshold).toBe(0)
     expect(s.coderWorkspace).toBe('/workspace')
     expect(s.coderToolsEnabled).toBe(true)
+    expect(s.coderUiModel).toBe('')
   })
 
   it('round-trips saved values', () => {
@@ -114,6 +115,7 @@ describe('normalizeAppSettings coder fields', () => {
       coderToolSearchThreshold: 100,
       coderWorkspace: '/srv/app/',
       coderToolsEnabled: false,
+      coderUiModel: '  hy4:cloud  ',
     })
     expect(s.coderModel).toBe('deepseek-v4.1-flash:cloud')
     expect(s.coderApprovalMode).toBe('yolo')
@@ -121,6 +123,7 @@ describe('normalizeAppSettings coder fields', () => {
     expect(s.coderToolSearchThreshold).toBe(100)
     expect(s.coderWorkspace).toBe('/srv/app')
     expect(s.coderToolsEnabled).toBe(false)
+    expect(s.coderUiModel).toBe('hy4:cloud')
   })
 
   it('normalizes coder-only themes and accent colors', () => {

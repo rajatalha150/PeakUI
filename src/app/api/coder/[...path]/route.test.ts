@@ -314,12 +314,13 @@ describe('coder gateway route — response relay', () => {
     expect(JSON.parse(seen[1].body as string)).toEqual({ promptId: 'abc########1', rewindFiles: true })
   })
 
-  it('reconciles vision and writer roles before every prompt, including blanks', async () => {
+  it('reconciles vision, writer and UI roles before every prompt', async () => {
     const seen: string[] = []
     mocks.getUserSettings.mockResolvedValue({
       coderWorkspace: '/workspace',
       coderVisionModel: 'glm-vision:cloud',
       coderWriterModel: 'kimi-code:cloud',
+      coderUiModel: 'hy4:cloud',
     })
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       seen.push(String(url).replace('http://127.0.0.1:4170', ''))
@@ -331,6 +332,9 @@ describe('coder gateway route — response relay', () => {
     expect(seen).toEqual([
       '/workspace/settings?workspace=%2Fworkspace',
       '/workspace/agents/peakui-writer?scope=global&workspace=%2Fworkspace',
+      '/workspace/agents/peakui-writer?scope=global&workspace=%2Fworkspace',
+      '/workspace/agents/peakui-ui?scope=global&workspace=%2Fworkspace',
+      '/workspace/agents/peakui-ui?scope=global&workspace=%2Fworkspace',
       '/session/abc/prompt',
     ])
   })
@@ -346,6 +350,19 @@ describe('coder gateway route — response relay', () => {
 
     expect((await POST(makeRequest('/session/abc/prompt', { method: 'POST', body: JSON.stringify({ prompt }) }) as never)).status).toBe(200)
     expect(forwarded).toEqual({ prompt })
+  })
+
+  it('does not run Main with a stale UI model when delegate synchronization fails', async () => {
+    mocks.getUserSettings.mockResolvedValue({ coderWorkspace: '/workspace', coderVisionModel: '', coderWriterModel: '', coderUiModel: 'hy4:cloud' })
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      seen.push(String(url))
+      const status = String(url).includes('peakui-ui') ? 503 : String(url).includes('peakui-writer') ? 404 : 200
+      return new Response('{}', { status })
+    }))
+    const { POST } = await loadRoute()
+    expect((await POST(makeRequest('/session/abc/prompt', { method: 'POST', body: JSON.stringify({ prompt: 'Make a logo' }) }))).status).toBe(503)
+    expect(seen.some(url => url.endsWith('/session/abc/prompt'))).toBe(false)
   })
 
   it('does not prepend the uncensored directive to the prompt (applied via QWEN.md instead)', async () => {
@@ -383,6 +400,8 @@ describe('coder gateway route — response relay', () => {
     expect(seen).toEqual([
       '/workspace/settings?workspace=%2Fworkspace',
       '/workspace/agents/peakui-writer?scope=global&workspace=%2Fworkspace',
+      '/workspace/agents/peakui-ui?scope=global&workspace=%2Fworkspace',
+      '/workspace/agents/peakui-ui?scope=global&workspace=%2Fworkspace',
       '/session/abc/prompt',
     ])
   })

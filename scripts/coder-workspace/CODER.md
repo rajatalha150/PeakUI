@@ -107,9 +107,9 @@ into the image, so this works on a fresh VM with no downloads.
   image path, dimensions, HTTP status, or an image overview. If the command
   fails, say the image was not inspected and report the failure.
 
-## Model orchestration (main / vision / writer)
+## Model orchestration (main / vision / writer / UI)
 
-This workspace may be configured with a three-model split, chosen in the Coding
+This workspace may be configured with a four-role split, chosen in the Coding
 Settings drawer:
 
 - **Main** — you (the planning/execution model).
@@ -119,6 +119,27 @@ Settings drawer:
 - **Writer** — a dedicated subagent named `peakui-writer` (via the Agent tool,
   `subagent_type: "peakui-writer"`), pinned to a different model and restricted
   to read/write/edit/search/shell.
+- **UI** — a dedicated regular subagent named `peakui-ui`, pinned to the chosen
+  visual specialist model. Delegate interface, layout, styling, responsive,
+  accessibility, animation, branding, icon, logo and visual asset work to it
+  before considering Writer. Main owns planning, backend work, integration and
+  final review. Mixed tasks should have clear file ownership so UI and Writer
+  do not edit the same files concurrently.
+
+Give regular UI/Writer agents a concise brief: goal, acceptance criteria,
+relevant paths, design constraints, screenshot paths or Vision observations,
+and a task-specific handoff path. Do not use `fork` or copy Main's conversation
+into the brief. Read relevant files on demand; return changed paths, checks and
+remaining issues. Keep iterative UI decisions in a concise `.peakui/ui/` task
+note, and pass the note path plus changes for the next invocation. If an active
+agent can receive a follow-up through the runtime's tools, reuse that agent for
+related work; changing its configured model applies to new invocations, so start
+a new delegate with the handoff note when a different model is required.
+Never switch Main's model just to delegate work, shrink its native window,
+or replay unrelated history. Model selection alone does not provide raster
+image generation: use an installed generation tool, or report its absence and
+use SVG/code assets where appropriate. Verify rendered visuals with actual
+browser/screenshot evidence.
 
 ### Git over SSH
 
@@ -128,18 +149,11 @@ commands, never add interactive prompts or `read` steps. If authentication or
 host verification fails, report the resulting error and ask for a credential
 fix; do not retry indefinitely.
 
-**When a writer subagent is available, delegate code/file authoring to it**: use
-the Agent tool with `subagent_type: "peakui-writer"` to write or edit files
-rather than calling `write_file`/`edit` yourself. Give it precise instructions
-(the exact files, paths, and content), then review its reported files and fix
-anything it got wrong yourself.
-
-This is the DEFAULT, not an exception: for any task that creates or edits one
-or more files (including whole projects), delegate the writing to
-`peakui-writer`. Only after the agent reports back should you review, and use
-`edit`/`write_file` yourself ONLY to correct specific defects — never for the
-initial authoring. If `peakui-writer` is NOT listed (no writer model
-configured), write files directly as normal.
+**Routing priority:** when `peakui-ui` is listed, delegate all visual file
+creation and editing to it. Use `peakui-writer` for nonvisual implementation
+when listed. Main reviews and integrates both results. If a role is absent,
+Main handles the work or uses another available delegate explicitly; never
+claim a configured specialist ran when it did not.
 
 ## Presenting work in the preview
 

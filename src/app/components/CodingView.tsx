@@ -17,7 +17,7 @@ import { siblingWorkspacePath } from '@/lib/coder-new-session';
 import { attachmentPrompt, imagePromptPart } from '@/lib/coder-attachments';
 import { buildVerificationRecord, isMutatingTool, isVerificationStale, type VerificationRecord } from '@/lib/coder-verification';
 import { activityDisplayStatus, mergeActivity, previewCheckpointOf, restoreVerifications, type PreviewCheckpoint } from '@/lib/coder-activity';
-import { buildWriterSubagentCreateBody, buildWriterSubagentUpdateBody, CODER_WRITER_AGENT_NAME, CODER_WRITER_AGENT_SCOPE, toDaemonModelSelector } from '@/lib/coder-orchestration';
+import { syncCoderSubagent, toDaemonModelSelector } from '@/lib/coder-orchestration';
 import { formatCoderContextUsage, shouldCaptureCoderHandoff, type CoderContextUsage } from '@/lib/coder-context';
 import { copyToClipboard } from '@/lib/clipboard';
 import { useStickyScroll } from '@/lib/use-sticky-scroll';
@@ -158,6 +158,7 @@ interface CoderSettings {
   coderToolsEnabled: boolean;
   coderVisionModel: string;
   coderWriterModel: string;
+  coderUiModel: string;
   coderUncensored: boolean;
   coderUncensoredApplied: boolean | null;
   coderTheme: 'midnight' | 'chatgpt' | 'sage';
@@ -679,6 +680,7 @@ export default function CodingView() {
           coderToolsEnabled: data.coderToolsEnabled !== false,
           coderVisionModel: typeof data.coderVisionModel === 'string' ? data.coderVisionModel : '',
           coderWriterModel: typeof data.coderWriterModel === 'string' ? data.coderWriterModel : '',
+          coderUiModel: typeof data.coderUiModel === 'string' ? data.coderUiModel : '',
           coderUncensored: data.coderUncensored === true,
           coderUncensoredApplied: typeof data.coderUncensoredApplied === 'boolean' ? data.coderUncensoredApplied : null,
           coderTheme: data.coderTheme === 'chatgpt' || data.coderTheme === 'sage' ? data.coderTheme : 'midnight',
@@ -1579,7 +1581,7 @@ export default function CodingView() {
         setDaemonSessionId(data.sessionId);
 
         // Apply the persisted model + approval mode + orchestration delegates to
-        // the session. Vision and writer are daemon-global (not per-session), but
+        // the session. Delegate definitions are runtime-global (not per-session), but
         // re-applying them here guarantees a reattached/old session still runs
         // with the user's saved orchestration — not a stale daemon default.
         // Reattaching must never reconfigure a model mid-turn. A pending choice
@@ -1597,11 +1599,12 @@ export default function CodingView() {
         if (!current()) return null;
         await applyApprovalMode(data.sessionId, settings?.coderApprovalMode || 'yolo', { quiet: true });
         if (!current()) return null;
-        // Always reconcile both delegates, including explicit blanks. The Coder
+        // Always reconcile all delegates, including explicit blanks. The Coder
         // daemon is shared, so skipping an empty value would inherit another
         // session's old vision bridge or writer agent.
         await applyVisionModel(settings?.coderVisionModel ? toDaemonModelSelector(settings.coderVisionModel) : '');
         await applyWriterModel(settings?.coderWriterModel || '');
+        await applyDelegateModel('ui', settings?.coderUiModel || '');
         if (settings?.coderToolSearchThreshold) {
           await applyToolSearchThreshold(settings.coderToolSearchThreshold);
         }
@@ -2193,36 +2196,31 @@ export default function CodingView() {
    * Materialize (create or update) the writer subagent pinned to the chosen
    * model, or delete it when the writer model is cleared (no delegation).
    */
-  const applyWriterModel = async (modelId: string) => {
+  const applyDelegateModel = async (role: 'writer' | 'ui', modelId: string) => {
     try {
-      const workspaceQuery = `workspace=${encodeURIComponent(sessionWorkspaceRef.current || workspace)}`;
-      let res: Response;
-      if (!modelId) {
-        res = await fetch(`/api/coder/workspace/agents/${CODER_WRITER_AGENT_NAME}?scope=${CODER_WRITER_AGENT_SCOPE}&${workspaceQuery}`, { method: 'DELETE' });
-        if (res.status === 404) return; // already absent — nothing to do
-      } else {
-        // Try update first (idempotent, hot-reloads the daemon's agent list);
-        // fall back to create if it does not exist yet.
-        res = await fetch(`/api/coder/workspace/agents/${CODER_WRITER_AGENT_NAME}?scope=${CODER_WRITER_AGENT_SCOPE}&${workspaceQuery}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildWriterSubagentUpdateBody(modelId)),
+      const issue = await syncCoderSubagent(role, modelId, sessionWorkspaceRef.current || workspace, async (path, init) => {
+        const response = await fetch(`/api/coder${path}`, {
+          method: init.method,
+          ...(init.body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(init.body) } : {}),
         });
-        if (res.status === 404) {
-          res = await fetch(`/api/coder/workspace/agents?${workspaceQuery}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(buildWriterSubagentCreateBody(modelId)),
-          });
-        }
-      }
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({})) as { error?: string };
-        setError(`Writer model failed: ${data.error || res.status}`);
-      }
-    } catch (e) {
-      setError(`Writer model failed: ${e instanceof Error ? e.message : String(e)}`);
+        return { status: response.status, body: await response.text() };
+      });
+      if (issue) setError(issue);
+    } catch (error) {
+      setError(`${role === 'ui' ? 'UI' : 'Writer'} model failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+  };
+  const applyWriterModel = (modelId: string) => applyDelegateModel('writer', modelId);
+
+  const switchUiModel = async (modelId: string) => {
+    const candidate = models.find(model => model.id === modelId);
+    if (modelId && !candidate?.toolsCapable) {
+      setError('Choose a tools-capable model for the UI role.');
+      return;
+    }
+    const revision = ++orchestrationRevisionRef.current;
+    if (!await saveSettings({ coderUiModel: modelId }) || revision !== orchestrationRevisionRef.current) return;
+    await applyDelegateModel('ui', modelId);
   };
 
   const switchWriterModel = async (modelId: string) => {
@@ -3413,12 +3411,23 @@ export default function CodingView() {
               />
               <ModelSlot
                 label="Writer"
-                hint="Optional implementation delegate. Use a faster or cheaper model for file authoring while the Main model keeps planning and review responsibility."
+                hint="Optional implementation delegate for nonvisual files. Main plans and reviews; the UI specialist handles visual work when selected."
                 value={settings.coderWriterModel}
                 models={models}
                 loading={modelLoading}
                 onOpen={() => refreshModelsRef.current()}
                 onChange={id => void switchWriterModel(id)}
+                theme={coderTheme}
+                accent={accent}
+              />
+              <ModelSlot
+                label="UI"
+                hint="Optional specialist for interfaces, styling, animations, icons, logos and visual assets. Receives a focused task brief; Main keeps planning and review. Raster generation requires a configured image tool."
+                value={settings.coderUiModel}
+                models={models}
+                loading={modelLoading}
+                onOpen={() => refreshModelsRef.current()}
+                onChange={id => void switchUiModel(id)}
                 theme={coderTheme}
                 accent={accent}
               />
@@ -4395,7 +4404,7 @@ function SettingField({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-/** A labelled model dropdown for one orchestration role (main / vision / writer). */
+/** A labelled model dropdown for one orchestration role (main / vision / writer / UI). */
 function ModelSlot({
   label,
   hint,

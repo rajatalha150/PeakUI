@@ -1122,8 +1122,8 @@ persistence — a separate, larger effort.
 
 ## 17. Multi-model orchestration (main / vision / writer)
 
-The Coding brain can split work across three specialised models, configured as
-full-width **Main**, **Vision**, and **Writer** controls in the Settings drawer.
+The Coding brain can split work across four specialised roles, configured as
+full-width **Main**, **Vision**, **Writer**, and **UI** controls in the Settings drawer.
 
 The daemon (Coder) natively supports both delegation mechanisms, so this is
 thin wiring over existing capability, not a new orchestrator:
@@ -1144,19 +1144,36 @@ thin wiring over existing capability, not a new orchestrator:
   fixes the result. The subagent's toolset is restricted to read/write/edit/
   search/shell. Empty = no delegation (the main model writes directly).
 
+- **UI** (`coderUiModel`) — optional `peakui-ui` regular subagent for interfaces,
+  styling, responsive behavior, animations, icons, logos and visual assets.
+  It takes priority over Writer for visual files. Main sends a focused brief,
+  relevant paths and visual evidence; the delegate reads project files and can
+  record a concise task handoff in `.peakui/ui/`. It does not fork Main's full
+  history or change Main's model/window. A configured chat model is not itself
+  an image generator; raster assets require an actual available generation tool.
+
+Delegate definitions are read back before synchronization. Matching definitions
+are reused without rewriting or reloading them on every prompt. A model change
+updates the definition for subsequent invocations; running delegates retain their
+model and context. Task handoffs allow a new delegate to reconstruct relevant
+working state without replaying the parent conversation. Existing session
+transcripts and native context limits are preserved.
+
 ### 17.1 Settings + persistence
 
-Two new `UserSettings` columns (`coderVisionModel`, `coderWriterModel`),
+`UserSettings` columns (`coderVisionModel`, `coderWriterModel`, `coderUiModel`),
 normalized via `normalizeCoderDelegateModel` and exposed through
 `/api/settings`. Model-selector syntax is `authType:model-id`
 (`src/lib/coder-orchestration.ts` → `toDaemonModelSelector`), which correctly
 distinguishes Ollama `name:tag` ids (e.g. `deepseek-v4.1-flash:cloud`) from an
 explicit `openai:model` selector.
 
-**Scope note (deferred).** Vision and writer are applied at the daemon's *user*
+**Scope note.** Vision, Writer and UI are applied at the workspace runtime's *user*
 scope (`visionModel` via `POST /workspace/settings` `{ scope: 'user' }`; the
-writer via `POST /workspace/agents` `{ scope: 'global' }`), so they are
-daemon-global — the last writer to save wins across all workspaces. The daemon
+Writer and UI via `POST /workspace/agents` `{ scope: 'global' }`). The Incus
+router gives nested workspaces independent QWEN homes; sessions sharing one
+workspace still share delegate definitions, with the most recent synchronization
+winning. The daemon
 does offer `scope: 'workspace'` (settings) and `scope: 'workspace'`/`'project'`
 (agents), which would scope each to its runtime, but that requires the workspace
 to be **trusted** (untrusted workspaces are 403'd) and per-workspace writer-agent
@@ -1166,13 +1183,13 @@ lands.
 
 ### 17.2 Turn-time reconciliation and role safety
 
-PeakUI reconciles both delegate roles immediately before every `POST
+PeakUI reconciles all three delegate roles immediately before every `POST
 /session/:id/prompt`, and reconciles Vision again immediately before every
 `POST /session/:id/vision`, using the authenticated user's persisted settings. This
 is deliberately server-side as well as UI-side: a reopened tab, a failed
 optimistic save, or an empty role selection cannot silently inherit a previous
 daemon value. Empty Vision writes an empty `visionModel`; empty Writer removes
-`peakui-writer`. If reconciliation fails, the turn is rejected rather than run
+`peakui-writer`, and empty UI removes `peakui-ui`. If reconciliation fails, the turn is rejected rather than run
 with an unknown delegate.
 
 Image handling is fail-closed. The UI does not rely on the Main model deciding
@@ -1194,7 +1211,7 @@ infrastructure boundary, not something a browser setting can solve.
 ### 17.3 Model pickers
 
 `CodingView` uses the same theme-aware model picker in the header and for the
-Main, Vision, and Writer roles in Settings. The three Settings roles are stacked
+Main, Vision, Writer, and UI roles in Settings. The four Settings roles are stacked
 at full width. Both selected names and menu options wrap instead of truncating,
 including long provider-qualified model IDs on a phone. The menu follows the
 Midnight, ChatGPT-inspired, or Sage palette and supports arrow keys, Enter, and
@@ -1247,3 +1264,7 @@ never supplies a clone URL or target path, and clone credentials are
 short-lived, repository-scoped installation tokens. Deployment configuration,
 permission requirements, and the deferred push/PR/webhook work are documented
 in [GitHub Coder Integration](github-coder-integration.md).
+
+UI role regression checks: `node scripts/coder-ui-smoke.mjs` uses a disposable
+account against a local deployment and intercepts Coder requests, covering role
+selection, refresh persistence, changing and clearing the role without model calls.

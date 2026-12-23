@@ -6,6 +6,7 @@ describe('backup settings scopes', () => {
   const settings = {
     coderModel: 'coding-model',
     coderVisionModel: 'vision-model',
+    coderUiModel: 'ui-model',
     coderUncensored: true,
     workspaceToolVisionModel: 'workspace-vision',
     imageGenProvider: 'comfyui',
@@ -19,6 +20,7 @@ describe('backup settings scopes', () => {
     expect(archived).toMatchObject({
       coderModel: 'coding-model',
       coderVisionModel: 'vision-model',
+      coderUiModel: 'ui-model',
       coderUncensored: true,
       workspaceToolVisionModel: 'workspace-vision',
       imageGenProvider: 'comfyui',

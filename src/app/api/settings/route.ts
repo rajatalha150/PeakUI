@@ -146,6 +146,7 @@ interface SettingsBody {
   coderToolsEnabled?: unknown;
   coderVisionModel?: unknown;
   coderWriterModel?: unknown;
+  coderUiModel?: unknown;
   coderUncensored?: unknown;
   coderTheme?: unknown;
   coderThemeAccent?: unknown;
@@ -354,6 +355,7 @@ export async function POST(req: Request) {
     }
     if (body.coderVisionModel !== undefined) data.coderVisionModel = normalizeCoderDelegateModel(body.coderVisionModel);
     if (body.coderWriterModel !== undefined) data.coderWriterModel = normalizeCoderDelegateModel(body.coderWriterModel);
+    if (body.coderUiModel !== undefined) data.coderUiModel = normalizeCoderDelegateModel(body.coderUiModel);
     if (Object.prototype.hasOwnProperty.call(body, 'coderUncensored')) {
       data.coderUncensored = normalizeBoolean(body.coderUncensored, DEFAULT_SETTINGS.coderUncensored);
     }

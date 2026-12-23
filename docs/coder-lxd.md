@@ -405,3 +405,14 @@ This backend currently has one shared Coder instance per PeakUI installation,
 as the Docker backend does. It is intended for a trusted single-user/admin
 deployment. Separate instances per PeakUI user are needed before providing
 independent Linux roots to untrusted users.
+
+### UI specialist
+
+The Coding settings drawer includes an optional UI model (`coderUiModel`).
+It is persisted and included in settings backups. `peakui-ui` is a regular
+subagent with read/write/edit/search/shell and web research tools, with visual
+work taking priority over Writer. It receives a task brief and project paths,
+not a fork of the Main conversation. Native context windows are unchanged.
+Agent definitions are reconciled before a prompt and after reattach; identical
+definitions are reused. Existing running agents finish on their original model.
+Raster generation requires an installed image-generation tool.

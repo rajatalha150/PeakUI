@@ -27,10 +27,7 @@ import { requireCoderAccess } from '@/lib/coder-access'
 import { prisma } from '@/lib/prisma'
 import { getUserSettings } from '@/lib/settings'
 import {
-  buildWriterSubagentCreateBody,
-  buildWriterSubagentUpdateBody,
-  CODER_WRITER_AGENT_NAME,
-  CODER_WRITER_AGENT_SCOPE,
+  syncCoderSubagent,
   toDaemonModelSelector,
 } from '@/lib/coder-orchestration'
 import {
@@ -244,23 +241,11 @@ async function reconcilePromptOrchestration(userId: string, sessionId: string): 
   if (vision.error || !vision.settings || !vision.workspace) return vision.error || 'Could not apply the configured Vision model before this turn.'
   const { settings, workspace } = vision
 
-  if (!settings.coderWriterModel) {
-    const removed = await proxyToCoderDaemon(`/workspace/agents/${CODER_WRITER_AGENT_NAME}?scope=${CODER_WRITER_AGENT_SCOPE}&workspace=${encodeURIComponent(workspace)}`, { method: 'DELETE' })
-    if (![200, 204, 404].includes(removed.status)) return 'Could not clear the Writer delegate before this turn.'
-    return null
+  for (const [role, model] of [['writer', settings.coderWriterModel], ['ui', settings.coderUiModel]] as const) {
+    const error = await syncCoderSubagent(role, model || '', workspace, proxyToCoderDaemon)
+    if (error) return error
   }
-
-  let writer = await proxyToCoderDaemon(`/workspace/agents/${CODER_WRITER_AGENT_NAME}?scope=${CODER_WRITER_AGENT_SCOPE}&workspace=${encodeURIComponent(workspace)}`, {
-    method: 'POST', body: buildWriterSubagentUpdateBody(settings.coderWriterModel),
-  })
-  if (writer.status === 404) {
-    writer = await proxyToCoderDaemon(`/workspace/agents?workspace=${encodeURIComponent(workspace)}`, {
-      method: 'POST', body: buildWriterSubagentCreateBody(settings.coderWriterModel),
-    })
-  }
-  return writer.status >= 200 && writer.status < 300
-    ? null
-    : 'Could not apply the configured Writer delegate before this turn.'
+  return null
 }
 
 export async function GET(req: NextRequest) {

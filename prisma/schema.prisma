@@ -176,6 +176,7 @@ model UserSettings {
   // model); these two add dedicated delegates.
   coderVisionModel         String   @default("")
   coderWriterModel         String   @default("")
+  coderUiModel             String   @default("")
   // Uncensored mode: when true, PeakUI prepends an unrestricted coding
   // directive to every prompt so the daemon stops applying content/safety
   // refusals to coding work (security research, exploit PoCs, malware

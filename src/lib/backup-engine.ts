@@ -33,7 +33,7 @@ export const BACKUP_SETTINGS_FIELDS = [
   "ragEnabled", "ragTopK", "ollamaUseCloudApi",
   "imageGenProvider", "imageGenBaseUrl", "imageGenModel", "imageGenClipType", "imageGenClipName", "imageGenVaeName",
   "coderModel", "coderBaseUrl", "coderApprovalMode", "coderContextLength", "coderToolSearchThreshold",
-  "coderWorkspace", "coderToolsEnabled", "coderVisionModel", "coderWriterModel", "coderUncensored", "coderTheme", "coderThemeAccent",
+  "coderWorkspace", "coderToolsEnabled", "coderVisionModel", "coderWriterModel", "coderUiModel", "coderUncensored", "coderTheme", "coderThemeAccent",
 ] as const;
 
 export const BACKUP_SECRET_SETTINGS_FIELDS = [
