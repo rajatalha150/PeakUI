@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { formatCoderContextUsage, normalizeCoderContextUsage, shouldCaptureCoderHandoff } from './coder-context'
 
 describe('coder context usage', () => {
+  it('does not label restored history fresh when no API usage has arrived', () => {
+    const usage = normalizeCoderContextUsage({ usage: {
+      totalTokens: 0, contextWindowSize: 1048576, isEstimated: true,
+      breakdown: { currentTier: 'safe' },
+    } })
+    expect(formatCoderContextUsage(usage)).toContain('Usage pending')
+    expect(formatCoderContextUsage(usage)).not.toContain('fresh')
+  })
   it('uses daemon-reported thresholds rather than a guessed window percentage', () => {
     const usage = normalizeCoderContextUsage({
       usage: {

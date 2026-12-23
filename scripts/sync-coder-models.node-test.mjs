@@ -22,7 +22,7 @@ test('live model sync adds Ollama pulls without replacing the selected model', a
   ];
   const server = http.createServer((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ models })); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const env = { ...process.env, QWEN_HOME: home, OPENAI_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, CODER_MODEL_SYNC_PRESERVE_DEFAULT: '1' };
+  const env = { ...process.env, QWEN_HOME: home, OPENAI_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, CODER_MODEL_SYNC_PRESERVE_DEFAULT: '1', CODER_CLOUD_CONTEXT_BUDGET: '' };
   const script = new URL('./sync-coder-models.mjs', import.meta.url).pathname;
   try {
     const first = await exec(process.execPath, [script, '--strict'], { env });
@@ -32,7 +32,7 @@ test('live model sync adds Ollama pulls without replacing the selected model', a
     assert.equal(settings.tools.approvalMode, 'yolo');
     assert(settings.modelProviders.openai.some(model => model.id === 'new:cloud' && model.capabilities.vision));
     assert.equal(settings.modelProviders.openai.find(model => model.id === 'old:cloud').generationConfig.contextWindowSize, 32768);
-    assert.equal(settings.modelProviders.openai.find(model => model.id === 'large:cloud').generationConfig.contextWindowSize, 262144);
+    assert.equal(settings.modelProviders.openai.find(model => model.id === 'large:cloud').generationConfig.contextWindowSize, 1048576);
     assert.equal(settings.modelProviders.openai.find(model => model.id === 'large:latest').generationConfig.contextWindowSize, 1048576);
     const before = (await stat(settingsPath)).mtimeMs;
     const second = await exec(process.execPath, [script, '--strict'], { env });
@@ -41,6 +41,9 @@ test('live model sync adds Ollama pulls without replacing the selected model', a
     await exec(process.execPath, [script, '--strict'], { env: { ...env, CODER_CLOUD_CONTEXT_BUDGET: '0' } });
     const uncapped = JSON.parse(await readFile(settingsPath, 'utf8'));
     assert.equal(uncapped.modelProviders.openai.find(model => model.id === 'large:cloud').generationConfig.contextWindowSize, 1048576);
+    await exec(process.execPath, [script, '--strict'], { env: { ...env, CODER_CLOUD_CONTEXT_BUDGET: '262144' } });
+    const capped = JSON.parse(await readFile(settingsPath, 'utf8'));
+    assert.equal(capped.modelProviders.openai.find(model => model.id === 'large:cloud').generationConfig.contextWindowSize, 262144);
     models = [];
     await assert.rejects(exec(process.execPath, [script, '--strict'], { env }));
   } finally {

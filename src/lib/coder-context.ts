@@ -60,5 +60,6 @@ export function shouldCaptureCoderHandoff(usage: CoderContextUsage | null): bool
 export function formatCoderContextUsage(usage: CoderContextUsage | null): string {
   if (!usage) return 'Context unavailable'
   const compact = (value: number) => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
+  if (usage.isEstimated && usage.totalTokens === 0) return `Usage pending / ${compact(usage.contextWindow)} capacity`
   return `${compact(usage.totalTokens)} / ${compact(usage.contextWindow)} tokens (${usage.tier})`
 }

@@ -115,6 +115,7 @@ interface CoderSessionStatus {
   pendingInteractionCount?: number;
   pendingInteractions?: PendingInteraction[];
   hasTurnError?: boolean;
+  turnError?: { message?: string; code?: string };
 }
 
 interface PendingModelSwitch {
@@ -3812,6 +3813,11 @@ export default function CodingView() {
             </div>
           )}
           <div ref={chatScrollRef} onScroll={handleChatScroll} style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '14px', overscrollBehavior: 'contain', scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
+            {sessionStatus?.hasTurnError && sessionStatus.turnError?.message && (
+              <div role="alert" style={{ color: '#fca5a5', padding: '10px 14px', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 8, overflowWrap: 'anywhere' }}>
+                Last turn failed: {sessionStatus.turnError.message}
+              </div>
+            )}
             {messages.length === 0 && !connecting && (
               <div style={{ margin: 'auto', textAlign: 'center', color: 'rgba(209,213,219,0.4)', maxWidth: '460px' }}>
                 <Bot size={36} style={{ margin: '0 auto 12px', color: accent }} />

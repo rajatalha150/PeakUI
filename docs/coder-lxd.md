@@ -292,14 +292,12 @@ full multi-page replay every polling interval.
 The chat initially renders the latest 80 messages and 100 tool events to keep
 long sessions responsive. The Show earlier controls reveal the rest in batches;
 the full transcript remains available for copy, persistence, and session reload.
-Ollama cloud models that advertise very large context windows use a 262,144-token
-live budget by default. This triggers Coder's native state-preserving compaction
-before each stateless Main request grows to a million-token replay. Local models
-and cloud models with smaller windows keep their reported limit. Set
-`CODER_CLOUD_CONTEXT_BUDGET=0` for the original provider limit, or set a value
-of at least 65,536 tokens to choose another cloud budget. PeakUI's per-user
-Context capacity setting budgets the durable-memory ledger; it does not change
-the live daemon window.
+Coder preserves the provider's native context window by default. An optional
+`CODER_CLOUD_CONTEXT_BUDGET` can cap cloud models, but do not lower it below an
+existing session's history before successfully compacting that session using
+its original window. An unsuccessful compaction must not be treated as a safe
+migration. Set the budget to 0 (default) to retain provider limits.
+PeakUI's Context capacity setting budgets the durable-memory ledger only.
 An idle workspace may defer model reload because no child session is attached;
 the saved catalogue takes effect on its next attach and is reported as ready.
 
