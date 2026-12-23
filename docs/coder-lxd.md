@@ -279,7 +279,10 @@ when selected. Existing sessions remain bound to their original directory. The
 managed CODER.md is refreshed when a runtime starts after an update.
 
 The Coder UI attaches an existing session with `/session/:id/load` rather than
-attempting to create it again (which returns a routine 409 conflict). If the
+attempting to create it again (which returns a routine 409 conflict). The
+gateway defaults the initial replay to 100 records to stay below the bridge's
+10,000-update response guard; the transcript poll still fetches the complete
+paginated history. If the
 guest restarts and its in-memory session disappears, a 404 from either the
 event stream, status, or transcript triggers automatic reattachment under the
 same persistent session ID. A saved model or approval-mode write failing must

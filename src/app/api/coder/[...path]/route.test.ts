@@ -67,6 +67,19 @@ afterEach(() => {
 })
 
 describe('coder gateway route — response relay', () => {
+  it('pages long session restores without replacing explicit replay page sizes', async () => {
+    const upstream = vi.fn().mockImplementation(() => Promise.resolve(new Response('{"sessionId":"owned"}', { status: 200 })))
+    vi.stubGlobal('fetch', upstream)
+    const { POST } = await loadRoute()
+    for (const size of [undefined, 25]) {
+      const response = await POST(makeRequest('/session/owned/load', {
+        method: 'POST', body: JSON.stringify({ cwd: '/workspace', ...(size ? { historyPageSize: size } : {}) }),
+      }))
+      expect(response.status).toBe(200)
+      const sent = JSON.parse(upstream.mock.calls.at(-1)![1].body)
+      expect(sent).toMatchObject({ cwd: '/workspace', historyPageSize: size ?? 100 })
+    }
+  })
   it('streams checkpoint image bytes only after checking session ownership', async () => {
     const bytes = new Uint8Array([255, 216, 255, 0, 128, 217]);
     const upstream = vi.fn().mockImplementation(() => Promise.resolve(new Response(bytes, { headers: { 'Content-Type': 'image/jpeg' } })));

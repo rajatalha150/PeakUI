@@ -321,10 +321,17 @@ export async function POST(req: NextRequest) {
   const target = toDaemonPath(req)
   if (!target) return notFound()
 
-  const body = await req.json().catch(() => undefined)
+  let body = await req.json().catch(() => undefined)
 
   const denied = await authorizeCoderRequest(access.userId, access.auth.user.role, target, body)
   if (denied) return denied
+
+  // Bulk replay has a 10,000-update response guard. Long sessions must use
+  // the daemon's supported paging; this bounds only the initial UI replay,
+  // not the model history or the durable transcript fetched by the chat poll.
+  if (/^\/session\/[^/]+\/load$/.test(target.path) && body && typeof body === 'object' && body.historyPageSize === undefined) {
+    body = { ...body, historyPageSize: 100 }
+  }
 
   if (/^\/session\/[^/]+\/vision$/.test(target.path)) {
     const sessionId = extractCoderSessionId(target.path)
