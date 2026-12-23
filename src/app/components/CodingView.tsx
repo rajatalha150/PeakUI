@@ -18,7 +18,7 @@ import { attachmentPrompt, imagePromptPart } from '@/lib/coder-attachments';
 import { buildVerificationRecord, isMutatingTool, isVerificationStale, type VerificationRecord } from '@/lib/coder-verification';
 import { activityDisplayStatus, mergeActivity, previewCheckpointOf, restoreVerifications, type PreviewCheckpoint } from '@/lib/coder-activity';
 import { syncCoderSubagent, toDaemonModelSelector } from '@/lib/coder-orchestration';
-import { formatCoderContextUsage, shouldCaptureCoderHandoff, type CoderContextUsage } from '@/lib/coder-context';
+import { formatCoderContextUsage, type CoderContextUsage } from '@/lib/coder-context';
 import { copyToClipboard } from '@/lib/clipboard';
 import { useStickyScroll } from '@/lib/use-sticky-scroll';
 import AssistantContent from './AssistantContent';
@@ -424,9 +424,6 @@ export default function CodingView() {
   // Last persisted transcript signature, so an idle poll (which rebuilds
   // identical arrays every tick) does not rewrite the full history to the DB.
   const lastPersistSignatureRef = React.useRef<string>('');
-  // At most one side-channel handoff per pressure tier. Coder's recap is an LLM
-  // call, so repeatedly polling at the same tier must not multiply cost.
-  const capturedContextTiersRef = React.useRef(new Set<string>());
   // The active session's BOUND workspace (from its persisted ChatSession row),
   // or null when the session has not yet been bound. `ensureDaemonSession`
   // prefers this over the user's current default `workspace` state, so a
@@ -2829,13 +2826,8 @@ export default function CodingView() {
         const data = await response.json().catch(() => ({})) as { usage?: CoderContextUsage };
         if (!response.ok || cancelled || !data.usage) return;
         setCoderContext(data.usage);
-        if (shouldCaptureCoderHandoff(data.usage)) {
-          const key = `${daemonSessionId}:${data.usage.tier}`;
-          if (!capturedContextTiersRef.current.has(key)) {
-            capturedContextTiersRef.current.add(key);
-            void captureContextHandoff(daemonSessionId);
-          }
-        }
+        // Polling is read-only. Native compaction owns live context; generating
+        // a side-channel recap here would add paid calls on tier transitions.
       } catch {
         // The Coding session remains usable while the optional telemetry path
         // is temporarily unavailable.
@@ -2846,7 +2838,7 @@ export default function CodingView() {
     void tick();
     const timer = setInterval(tick, 15_000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [daemonSessionId, captureContextHandoff]);
+  }, [daemonSessionId]);
 
   /**
    * Status poll. Kept as a low-frequency safety net behind the SSE stream:
@@ -3240,7 +3232,7 @@ export default function CodingView() {
               <button role="menuitem" onClick={() => { void copySession(); setHeaderActionsOpen(false); }} disabled={transcriptEvents.length === 0} style={{ ...menuButtonStyle(), color: copied ? '#34d399' : 'rgba(209,213,219,0.82)' }} title="Copy the full session, including chat, thinking, and tool activity">
                 {copied ? <CheckCircle2 size={14} /> : <ClipboardCopy size={14} />} {copied ? 'Copied' : 'Copy session'}
               </button>
-              <button role="menuitem" onClick={() => { if (daemonSessionId) void captureContextHandoff(daemonSessionId); setHeaderActionsOpen(false); }} disabled={!daemonSessionId || contextHandoffSaving} style={menuButtonStyle()} title="Capture a durable context handoff before automatic compaction">
+              <button role="menuitem" onClick={() => { if (daemonSessionId) void captureContextHandoff(daemonSessionId); setHeaderActionsOpen(false); }} disabled={!daemonSessionId || contextHandoffSaving} style={menuButtonStyle()} title="Generate and save a durable context handoff (uses a model request)">
                 {contextHandoffSaving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Save size={14} />} Save context
               </button>
               <button role="menuitem" onClick={() => { if (!shellOpen && !daemonSessionId) void ensureDaemonSession(); setShellOpen(open => !open); setHeaderActionsOpen(false); }} style={menuButtonStyle()} title="Open a terminal into the isolated container">

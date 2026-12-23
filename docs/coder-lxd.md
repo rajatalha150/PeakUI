@@ -416,3 +416,11 @@ not a fork of the Main conversation. Native context windows are unchanged.
 Agent definitions are reconciled before a prompt and after reattach; identical
 definitions are reused. Existing running agents finish on their original model.
 Raster generation requires an installed image-generation tool.
+
+Role selection and reconciliation do not generate model responses. Reattaching
+an unchanged Main model checks the live route and skips the model setter.
+Context polling only reads usage: it never requests a paid recap automatically.
+Use Save context explicitly to generate a durable recap when needed. Native
+compaction and requested Main/delegate/Vision work still use model requests;
+prompt cache hits may still incur provider input charges. These safeguards do
+not reduce or discard existing session history to promise a zero-cost turn.

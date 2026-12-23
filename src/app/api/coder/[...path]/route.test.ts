@@ -275,7 +275,35 @@ describe('coder gateway route — response relay', () => {
       method: 'POST', body: JSON.stringify({ modelId: 'new-model(openai)' }),
     }))
     expect(result.status).toBe(200)
-    expect(seen.map(url => url.slice(url.indexOf('/session/')))).toEqual(['/session/abc/status', '/session/abc/model'])
+    expect(seen.map(url => url.slice(url.indexOf('/session/')))).toEqual(['/session/abc/status', '/session/abc/context', '/session/abc/model'])
+  })
+
+  it('reuses an unchanged Main route without a model write or generation request', async () => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      seen.push(String(url))
+      const data = String(url).endsWith('/status') ? { hasActivePrompt: false } : { state: { models: { currentModelId: 'hy4:cloud(openai)' } } }
+      return new Response(JSON.stringify(data))
+    }))
+    const { POST } = await loadRoute()
+    const response = await POST(makeRequest('/session/abc/model', {
+      method: 'POST', body: JSON.stringify({ modelId: 'hy4:cloud(openai)' }),
+    }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ unchanged: true, _meta: { qwenModelSwitch: { modelId: 'hy4:cloud' } } })
+    expect(seen.map(url => url.slice(url.indexOf('/session/')))).toEqual(['/session/abc/status', '/session/abc/context'])
+  })
+
+  it('does not confuse the same model name on a different provider with an unchanged route', async () => {
+    const calls: Array<{ url: string; method?: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), method: init?.method })
+      return new Response(JSON.stringify(String(url).endsWith('/status') ? { hasActivePrompt: false } : { state: { models: { currentModelId: 'hy4:cloud(anthropic)' } } }))
+    }))
+    const { POST } = await loadRoute()
+    expect((await POST(makeRequest('/session/abc/model', { method: 'POST', body: JSON.stringify({ modelId: 'hy4:cloud(openai)' }) }))).status).toBe(200)
+    expect(calls.at(-1)).toMatchObject({ method: 'POST' })
+    expect(calls.at(-1)?.url).toContain('/session/abc/model')
   })
 
   it('fails closed when daemon status cannot establish idleness', async () => {

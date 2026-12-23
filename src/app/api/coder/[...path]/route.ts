@@ -348,6 +348,20 @@ export async function POST(req: NextRequest) {
     if (state.hasActivePrompt === true || state.isWaitingForPermission === true || state.isWaitingForUserQuestion === true) {
       return NextResponse.json({ error: 'The current turn is still active. Switch models after it finishes.', code: 'turn_active' }, { status: 409 })
     }
+    // Reattach reapplies preferences. Reuse the exact live route rather than
+    // rebuilding its model configuration and counters for an unchanged model.
+    const requested = body && typeof body === 'object' ? body.modelId : undefined
+    if (typeof requested === 'string') {
+      const current = await proxyToCoderDaemon(`/session/${encodeURIComponent(id)}/context`, { method: 'GET' })
+      if (current.status >= 200 && current.status < 300) {
+        try {
+          const snapshot = JSON.parse(current.body)
+          if (snapshot?.state?.models?.currentModelId === requested) {
+            return NextResponse.json({ unchanged: true, _meta: { qwenModelSwitch: { modelId: requested.replace(/\([^)]*\)$/, '') } } })
+          }
+        } catch { /* Missing state must not prevent an explicit model change. */ }
+      }
+    }
   }
 
   if (/^\/session\/[^/]+\/prompt$/.test(target.path)) {
