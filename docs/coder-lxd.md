@@ -73,7 +73,7 @@ cwd and process while the popup is closed. Its live process ends when the guest
 router restarts, but installed packages, workspace files, and agent history
 stay in the persistent guest. The Docker fallback uses the same router and PTY
 API; neither mode exposes a raw terminal port to the browser.
-The Main, Vision, and Writer model pickers check Ollama when opened and every
+The Main, Vision, Writer, and UI model pickers check Ollama when opened and every
 45 seconds while Coding is open. A new Ollama pull is added to the active
 workspace's Coder model registry without recreating the guest or changing the
 selected model. Coder continues to list routable models from its own daemon.
@@ -282,9 +282,8 @@ The Coder UI attaches an existing session with `/session/:id/load` rather than
 attempting to create it again (which returns a routine 409 conflict). The
 gateway defaults the initial replay to 100 records to stay below the bridge's
 10,000-update response guard; the transcript poll still fetches the complete
-paginated history. If the
-guest restarts and its in-memory session disappears, a 404 from either the
-event stream, status, or transcript triggers automatic reattachment under the
+paginated history. If the guest restarts and its in-memory session disappears,
+a 404 from the event stream, status, or transcript triggers reattachment under the
 same persistent session ID. A saved model or approval-mode write failing must
 not prevent the chat from binding to an otherwise healthy session. For long
 histories, the UI checks the transcript's last-updated timestamp and merges a

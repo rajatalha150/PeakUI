@@ -543,6 +543,28 @@ artifact.
 - `RagChunk` - Document chunks for search
 - `ImageModelDownload` - Persistent, resumable image-model download queue
 
+## Coding model orchestration
+
+Coding settings expose Main, Vision, Writer, and UI roles. Main plans and reviews;
+Vision analyzes images; Writer implements nonvisual files; and the optional UI
+specialist handles interfaces, styling, responsive behavior, animations, icons,
+logos and visual assets. UI takes priority over Writer for visual work. Raster
+assets require an available image-generation tool.
+
+UI and Writer use regular subagents with focused task briefs and relevant file
+paths. UI can maintain compact task notes under `.peakui/ui/` for later work.
+The UI model selection is saved in `coderUiModel` and included in settings
+backups. Existing running delegates retain their original model; configuration
+changes apply to new invocations.
+
+Unchanged Main model routes and delegate definitions are reused. Context polling
+does not automatically generate paid recaps; Save context remains an explicit
+model request. Normal model work and cached input can still incur charges.
+Native context limits and complete saved transcripts are preserved, with paged
+replay on reopen and Show earlier controls for long sessions. See the
+[orchestration guide](coding-environment.md#17-multi-model-orchestration-main--vision--writer--ui)
+for role scope, transition behavior, and billing limits.
+
 ## Internal Naming Note
 
 The user-facing label is **WorkSpaces**. Internal identifiers still use the `workspace-tool` prefix for API routes, database schema fields, CSS classes, and tool tags (for example, `<workspace_tool>`). This is a legacy internal codename; external documentation and UI labels use WorkSpaces.

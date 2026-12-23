@@ -985,8 +985,8 @@ larger input field to create memory their model cannot support.
 The same drawer explains the scope of every Coder control: workspace applies
 to new sessions while old sessions remain project-bound; tool-search budget is
 an advanced daemon-reserve setting and requires a coder restart; themes and
-accents affect Coding only; and the main, vision, and writer model slots state
-their respective planning, image-analysis, and implementation roles.
+accents affect Coding only; and Main, Vision, Writer, and UI model slots state
+their planning, image-analysis, nonvisual implementation, and visual-design roles.
 
 **Approval** is `yolo` by default (no tool prompts); the only thing that pauses
 the agent is `ask_user_question`, which is rendered inline with real options.
@@ -1120,7 +1120,9 @@ persistence — a separate, larger effort.
 
 ---
 
-## 17. Multi-model orchestration (main / vision / writer)
+<a id="17-multi-model-orchestration-main--vision--writer"></a>
+
+## 17. Multi-model orchestration (main / vision / writer / UI)
 
 The Coding brain can split work across four specialised roles, configured as
 full-width **Main**, **Vision**, **Writer**, and **UI** controls in the Settings drawer.
@@ -1198,7 +1200,7 @@ or tool success as visual evidence. A Vision timeout, unsupported route, or
 empty result leaves the original message in the composer with an explicit
 error. Preview screenshot review uses the same path instead of bypassing it.
 
-The model picker also refuses a non-tools model for Main or Writer and a
+The model picker also refuses a non-tools model for Main, Writer or UI and a
 non-vision model for Vision. Capability discovery remains best-effort while
 Ollama is unavailable, so the daemon remains the final authority.
 
@@ -1207,6 +1209,34 @@ does not make daemon-global Coder settings safely concurrent across different
 users or active workspaces. Fully isolated concurrent role selection requires
 per-user daemon state (or trusted workspace-scoped agents); it is an
 infrastructure boundary, not something a browser setting can solve.
+
+### Transition behavior and billing
+
+Selecting or reconciling roles updates configuration without generating a model
+response. Main model changes are checked against fresh idle status. Reattaching
+an unchanged Main route reads the daemon's exact model/provider identity and
+skips the model setter. UI and Writer definitions are read back and only written
+when their model or task contract differs; no process-only cache is trusted after
+a guest restart. Clearing either role removes its stale definition.
+
+Context polling is read-only. Crossing warn/auto/hard tiers does not request a
+separate recap. **Save context** explicitly generates a paid side-channel recap;
+Coder's own native compaction remains responsible for the live conversation.
+Delegate briefs and task notes reduce full-history handoffs, but Main still sends
+its current working context for normal completions. Requested model work,
+compaction, and provider-cached input can all incur charges. These safeguards do
+not promise free turns or permanent provider-side model memory.
+
+The default `CODER_CLOUD_CONTEXT_BUDGET=0` preserves native provider windows.
+Never lower a live window below a restored session's history before successfully
+compacting within its original window. A failed or empty summary is not a safe
+migration. The context badge says **Usage pending** when a restored session has
+not received API usage yet; it does not label that history empty or fresh.
+
+Long sessions reopen with an initial replay page of 100 records rather than
+hitting the bridge's 10,000-update bulk-response guard. The transcript poll keeps
+the full paginated history, and Show earlier controls expose older messages and
+tool entries without rendering the entire session at once.
 
 ### 17.3 Model pickers
 
